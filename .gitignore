@@ -1,0 +1,13 @@
+node_modules/
+.env
+artifacts/
+cache/
+deployments/
+coverage/
+coverage.json
+typechain-types/
+
+# Never commit secrets
+secrets/
+*.pem
+*.key
