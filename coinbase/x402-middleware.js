@@ -39,10 +39,12 @@ const NETWORK_ID     = process.env.COINBASE_NETWORK_ID || "base-sepolia";
 
 const CHAIN_ID = NETWORK_ID === "base-mainnet" ? 8453 : 84532;
 
-// Convert GRID amount to wei (18 decimals)
+// Convert GRID amount to wei (18 decimals).
+// Uses exact decimal math (ethers.parseUnits), not floating point, so prices
+// like "0.1" or "1.23456789" convert without rounding errors.
 function toWei(gridAmount) {
-  // ethers.parseUnits(gridAmount, 18) — requires ethers installed
-  return BigInt(Math.round(parseFloat(gridAmount) * 1e18)).toString();
+  const { parseUnits } = require("ethers");
+  return parseUnits(String(gridAmount), 18).toString();
 }
 
 // ── Payment requirements payload (HTTP 402 response body) ────────────────────
@@ -102,13 +104,18 @@ async function verifyAndSettlePayment(paymentHeader) {
   // const settleTx = await settlePayment(paymentPayload);
   // return { ok: true, txHash: settleTx.hash, payer: verifyResult.payer };
 
-  console.warn("[x402-middleware] verifyAndSettlePayment() is a stub — install x402 to activate.");
-
-  // Stub: accept any non-empty header so you can test routing during dev.
-  if (paymentHeader && paymentHeader.length > 0) {
-    return { ok: true, txHash: "0xSTUB", payer: "0xSTUB" };
-  }
-  return { ok: false, reason: "No payment header" };
+  // FAIL CLOSED: real payment checking is not wired in yet, so every payment
+  // is refused. The old stub accepted any non-empty header as "paid", which
+  // would have given paid endpoints away for free if this ever ran on a server.
+  //
+  // Note: x402's EVM "exact" scheme pays with EIP-3009 (default), Permit2, or
+  // ERC-7710. GRID has EIP-2612 permit but not EIP-3009, so the real version
+  // should use assetTransferMethod "permit2" (with the eip2612GasSponsoring
+  // extension for gasless approval). The "erc20-permit" scheme name above is a
+  // placeholder and must be replaced when this is rebuilt on the current x402 SDK.
+  console.warn("[x402-middleware] verifyAndSettlePayment() is not implemented — refusing payment.");
+  void paymentHeader;
+  return { ok: false, reason: "Payment verification is not implemented yet" };
 }
 
 // ── Express middleware ────────────────────────────────────────────────────────
@@ -152,7 +159,8 @@ async function gridPaymentMiddleware(req, res, next) {
     next();
   } catch (err) {
     console.error("[x402-middleware] Payment settlement error:", err);
-    return res.status(500).json({ error: "Payment settlement failed", detail: err.message });
+    // Don't send internal error details back to callers.
+    return res.status(500).json({ error: "Payment settlement failed" });
   }
 }
 
