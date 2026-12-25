@@ -4,76 +4,50 @@ pragma solidity ^0.8.20;
 import "@openzeppelin/contracts/token/ERC20/ERC20.sol";
 import "@openzeppelin/contracts/token/ERC20/extensions/ERC20Permit.sol";
 import "@openzeppelin/contracts/token/ERC20/extensions/ERC20Burnable.sol";
-import "@openzeppelin/contracts/token/ERC20/extensions/ERC20Votes.sol";
+import "./EIP3009.sol";
 
 /**
  * @title NexusGrid
  * @dev GRID — the native token of the Nexus Grid agentic payment network.
  *
  * Design principles:
- *   - Fully immutable: no owner, no admin, no pause, no upgrade proxy.
- *     Once deployed, the contract cannot be altered. Trust is structural.
- *   - ERC20Permit: enables gasless approvals via EIP-2612 signatures.
- *     This is what x402 uses for off-chain approval flows — agents can
- *     authorize payments without an on-chain transaction for the approval step.
- *   - ERC20Burnable: agents or protocol mechanics can burn GRID tokens.
- *     Useful for fee-burn models, slashing, or deflationary mechanics later.
- *   - ERC20Votes: on-chain governance weight baked in at zero extra cost.
- *     Cannot be added post-deployment — including it now keeps all options open.
+ *   - Fully immutable: no owner, no admin, no pause, no upgrade proxy,
+ *     no mint after deploy. Once deployed, nobody can change it.
+ *   - EIP-3009 signed transfers: a holder (human or agent) signs one message
+ *     and anyone can submit it. One signature = one payment, no approve step.
+ *     This is the method x402 uses by default (same as USDC).
+ *   - ERC20Permit (EIP-2612): sign-to-approve, kept for apps and x402's
+ *     Permit2 route that use it.
+ *   - ERC20Burnable: holders can burn their own tokens. Supply can only shrink.
+ *   - No voting built in. Governance, if ever wanted, can be a separate
+ *     contract later; holders don't pay extra gas for it on every transfer.
  *
- * Deployment target: Base (Coinbase L2)
- *   Base is the natural home for this token — Coinbase AgentKit and x402
- *   are both Base-native, gas fees are negligible for micro-payments,
- *   and Coinbase wallet infrastructure integrates directly.
+ * Supply: exactly 1,000,000,000 GRID, minted once in the constructor straight
+ * to the launch recipients (locked liquidity, vesting contracts, agent rewards
+ * pool, multisig). The deployer receives nothing unless listed. The amounts
+ * must add up to exactly 1,000,000,000 GRID or the deploy fails.
  *
- * Supply: 1,000,000,000 GRID (1 billion), minted to deployer on construction.
- *   The deployer is expected to immediately distribute via vesting contracts,
- *   liquidity pools, or a treasury multisig. No further minting is possible.
- *
- * x402 integration:
- *   x402 does NOT live in this contract. It lives in your agent/server code.
- *   This contract provides ERC20Permit — the EIP-2612 signature standard —
- *   which x402 uses to authorize payments gaslessly. See:
- *   coinbase/x402-middleware.js for the server-side integration.
- *
- * Coinbase AgentKit integration:
- *   See coinbase/agentkit-config.js for wallet setup.
- *   The CDP key at mvp/secrets/coinbase_cdp_key.pem is used for server-side
- *   wallet management. Update GRID_TOKEN_ADDRESS in .env after deployment.
+ * Deployment target: Base (Coinbase L2).
  */
-contract NexusGrid is ERC20, ERC20Permit, ERC20Burnable, ERC20Votes {
+contract NexusGrid is ERC20, ERC20Permit, ERC20Burnable, EIP3009 {
+    uint256 public constant TOTAL_SUPPLY = 1_000_000_000 * 10 ** 18;
 
-    constructor()
+    error NexusGridBadAllocation();
+    error NexusGridSupplyMismatch(uint256 allocated, uint256 required);
+
+    constructor(address[] memory recipients, uint256[] memory amounts)
         ERC20("Nexus Grid", "GRID")
         ERC20Permit("Nexus Grid")
     {
-        // Mint entire supply to deployer.
-        // Deployer should immediately transfer to vesting/treasury/multisig.
-        // No additional minting is ever possible.
-        _mint(msg.sender, 1_000_000_000 * 10 ** decimals());
-    }
+        if (recipients.length == 0 || recipients.length != amounts.length) revert NexusGridBadAllocation();
 
-    // ── Required overrides ────────────────────────────────────────────────────
-
-    /**
-     * @dev ERC20Votes requires overriding _update to hook into vote tracking.
-     */
-    function _update(address from, address to, uint256 value)
-        internal
-        override(ERC20, ERC20Votes)
-    {
-        super._update(from, to, value);
-    }
-
-    /**
-     * @dev Both ERC20Permit and Nonces define nonces(). Resolve the ambiguity.
-     */
-    function nonces(address owner)
-        public
-        view
-        override(ERC20Permit, Nonces)
-        returns (uint256)
-    {
-        return super.nonces(owner);
+        uint256 allocated = 0;
+        for (uint256 i = 0; i < recipients.length; i++) {
+            if (amounts[i] == 0) revert NexusGridBadAllocation();
+            // _mint reverts on the zero address (ERC20InvalidReceiver).
+            _mint(recipients[i], amounts[i]);
+            allocated += amounts[i];
+        }
+        if (allocated != TOTAL_SUPPLY) revert NexusGridSupplyMismatch(allocated, TOTAL_SUPPLY);
     }
 }
