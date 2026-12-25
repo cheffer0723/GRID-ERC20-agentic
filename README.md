@@ -27,7 +27,7 @@ Base is the natural home for GRID:
 - **Coinbase AgentKit** — first-class wallet management for autonomous agents, native to Base
 - **x402 protocol** — HTTP 402 micropayment standard built by Coinbase, Base-native
 - **Negligible gas fees** — sub-cent transactions make agent micropayments economically viable
-- **EIP-2612 Permit support** — gasless approvals mean agents can authorize payments off-chain
+- **EIP-3009 signed transfers** — an agent signs one message and the payment settles in one transaction, the method x402 uses by default (same as USDC)
 
 ---
 
@@ -36,14 +36,20 @@ Base is the natural home for GRID:
 ### Fully Immutable
 No owner. No admin. No pause. No upgrade proxy. Once deployed, the contract cannot be altered. Trust is structural — baked into the bytecode, not promised in a doc.
 
+### Signed transfers (EIP-3009)
+A holder signs a payment message off-chain; anyone (an agent, an x402 facilitator) submits it and pays the gas. One signature = one payment, no approve step. Each signature has a one-time random nonce and a time window, can be cancelled by its signer before use, and works for normal wallets and smart-contract wallets (ERC-1271, e.g. Coinbase Smart Wallet). Same rules as USDC's implementation, which x402 was built around.
+
 ### ERC20Permit (EIP-2612)
-Enables gasless approvals via signed messages. This is the mechanism x402 uses — agents authorize GRID payments off-chain without spending ETH on an approval transaction first.
+Sign-to-approve, kept for apps and x402's Permit2 route that use it.
 
 ### ERC20Burnable
 Agents or protocol mechanics can burn GRID. Designed for fee-burn models, slashing conditions, or deflationary mechanics.
 
-### ERC20Votes
-On-chain governance weight is included at zero marginal cost. This cannot be added post-deployment — including it now keeps all governance options open.
+### No built-in voting
+Voting was removed: it made every transfer cost more gas for all holders. If governance is ever wanted, it can be a separate contract later.
+
+### Launch supply goes straight to its destinations
+All 1,000,000,000 GRID are minted once at deploy, directly to the recipients in `config/launch-allocation.js` (locked liquidity, vesting, agent rewards pool, multisig). The deployer wallet gets nothing. The contract refuses any split that doesn't add up to exactly 1,000,000,000, and the deploy script refuses to deploy to a real network while any address or amount is still a placeholder or any recipient is a plain wallet instead of a contract.
 
 ---
 
@@ -52,7 +58,11 @@ On-chain governance weight is included at zero marginal cost. This cannot be add
 ```
 nexus-grid/
 ├── contracts/
-│   └── NexusGrid.sol          # ERC20 token contract
+│   ├── NexusGrid.sol          # ERC20 token contract
+│   ├── EIP3009.sol            # Signed transfers (EIP-3009)
+│   └── mocks/                 # Test-only helpers, never deployed
+├── config/
+│   └── launch-allocation.js   # Where the 1B GRID go at deploy (placeholders)
 ├── scripts/
 │   └── deploy.js              # Hardhat deployment script
 ├── test/
@@ -113,7 +123,7 @@ GRID_TOKEN_ADDRESS=0x...
 ### 5. Verify on Basescan
 
 ```bash
-npx hardhat verify --network base-sepolia <DEPLOYED_ADDRESS>
+npx hardhat verify --network base-sepolia --constructor-args deployments/base-sepolia-constructor-args.js <DEPLOYED_ADDRESS>
 ```
 
 ### 6. Deploy to Base mainnet
@@ -124,7 +134,7 @@ CONFIRM_MAINNET_DEPLOY="deploy GRID to Base mainnet" npm run deploy:mainnet
 
 The deploy script refuses to touch Base mainnet unless `CONFIRM_MAINNET_DEPLOY` is set to that exact phrase.
 
-> ⚠️ Mainnet deploy is irreversible. The deployer receives 1,000,000,000 GRID. Transfer to a treasury multisig immediately before going public.
+> ⚠️ Mainnet deploy is irreversible, and so is the launch split. Fill in `config/launch-allocation.js` (every recipient a deployed contract) and test the exact split on Base Sepolia first.
 
 ---
 
@@ -154,11 +164,11 @@ app.get('/api/signal', gridPaymentMiddleware, (req, res) => {
 **Flow:**
 1. Agent calls your endpoint
 2. No payment → server returns `HTTP 402` with GRID payment requirements
-3. Agent signs EIP-2612 permit and retries with `X-Payment` header
-4. Middleware verifies and settles the permit on-chain
+3. Agent signs an EIP-3009 transfer authorization and retries with `X-Payment` header
+4. Facilitator verifies and settles the signed transfer on-chain
 5. Request proceeds
 
-> 🚧 **Not finished.** Payment verification is not implemented yet, so the middleware currently refuses every payment (it fails closed). It will be rebuilt on the current x402 SDK using the Permit2 transfer method, since GRID supports EIP-2612 permit but not EIP-3009.
+> 🚧 **Not finished.** Payment verification is not implemented yet, so the middleware currently refuses every payment (it fails closed). It will be rebuilt on the current x402 SDK using the EIP-3009 signed transfers now built into GRID (x402's default "exact" method).
 
 ---
 
