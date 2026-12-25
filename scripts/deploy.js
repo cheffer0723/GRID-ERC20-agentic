@@ -19,6 +19,9 @@ const { ethers } = require("hardhat");
 const fs = require("fs");
 const path = require("path");
 
+// Exact phrase required in CONFIRM_MAINNET_DEPLOY before a Base mainnet deploy.
+const MAINNET_CONFIRMATION = "deploy GRID to Base mainnet";
+
 async function main() {
   console.log("=".repeat(60));
   console.log("NexusGrid (GRID) Deployment");
@@ -36,11 +39,19 @@ async function main() {
   console.log();
 
   // ── Safety check: confirm mainnet deploy ────────────────────────
+  // Hard stop: mainnet deploys need an explicit, typed confirmation.
   if (network.chainId === 8453n) {
     console.log("⚠️  MAINNET DEPLOY — this is irreversible.");
     console.log("    Deployer will receive 1,000,000,000 GRID.");
     console.log("    Confirm deployer is a multisig or has a transfer plan.");
     console.log();
+    if (process.env.CONFIRM_MAINNET_DEPLOY !== MAINNET_CONFIRMATION) {
+      console.log("Stopped. Nothing was deployed.");
+      console.log("To deploy to Base mainnet, run:");
+      console.log(`  CONFIRM_MAINNET_DEPLOY="${MAINNET_CONFIRMATION}" npm run deploy:mainnet`);
+      process.exitCode = 1;
+      return;
+    }
   }
 
   // ── Deploy ──────────────────────────────────────────────────────
@@ -51,6 +62,8 @@ async function main() {
 
   const address = await grid.getAddress();
   const deployTx = grid.deploymentTransaction();
+  // Wait for the receipt so the saved record has the real block number.
+  const deployReceipt = await deployTx.wait();
 
   console.log();
   console.log("✅ NexusGrid deployed successfully");
@@ -77,7 +90,7 @@ async function main() {
     contractAddress: address,
     deployer: deployer.address,
     txHash: deployTx.hash,
-    blockNumber: deployTx.blockNumber,
+    blockNumber: deployReceipt ? deployReceipt.blockNumber : null,
     deployedAt: new Date().toISOString(),
     totalSupply: supply.toString(),
     decimals: Number(decimals),
@@ -122,7 +135,7 @@ async function main() {
 }
 
 main()
-  .then(() => process.exit(0))
+  .then(() => process.exit(process.exitCode || 0))
   .catch((err) => {
     console.error(err);
     process.exit(1);

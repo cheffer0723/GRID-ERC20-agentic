@@ -55,6 +55,8 @@ nexus-grid/
 │   └── NexusGrid.sol          # ERC20 token contract
 ├── scripts/
 │   └── deploy.js              # Hardhat deployment script
+├── test/
+│   └── NexusGrid.test.js      # Token behavior tests
 ├── coinbase/
 │   ├── agentkit-config.js     # Coinbase AgentKit wallet scaffold
 │   └── x402-middleware.js     # HTTP 402 payment middleware
@@ -86,7 +88,17 @@ DEPLOYER_PRIVATE_KEY=your_deployer_wallet_private_key
 BASESCAN_API_KEY=your_basescan_api_key
 ```
 
-### 3. Deploy to Base Sepolia (testnet)
+### 3. Run the tests
+
+```bash
+npm test
+```
+
+Tests run on Hardhat's local in-memory chain. Nothing is sent to any network.
+
+> OpenZeppelin is pinned to exactly `5.0.2` because the compiler is pinned to `0.8.20`. Newer OpenZeppelin 5.x releases need Solidity `0.8.24`+ with the Cancun EVM. Change both together if you upgrade.
+
+### 4. Deploy to Base Sepolia (testnet)
 
 ```bash
 npm run deploy:testnet
@@ -98,17 +110,19 @@ Output includes the contract address and a Basescan link. Copy the address into 
 GRID_TOKEN_ADDRESS=0x...
 ```
 
-### 4. Verify on Basescan
+### 5. Verify on Basescan
 
 ```bash
 npx hardhat verify --network base-sepolia <DEPLOYED_ADDRESS>
 ```
 
-### 5. Deploy to Base mainnet
+### 6. Deploy to Base mainnet
 
 ```bash
-npm run deploy:mainnet
+CONFIRM_MAINNET_DEPLOY="deploy GRID to Base mainnet" npm run deploy:mainnet
 ```
+
+The deploy script refuses to touch Base mainnet unless `CONFIRM_MAINNET_DEPLOY` is set to that exact phrase.
 
 > ⚠️ Mainnet deploy is irreversible. The deployer receives 1,000,000,000 GRID. Transfer to a treasury multisig immediately before going public.
 
@@ -143,6 +157,8 @@ app.get('/api/signal', gridPaymentMiddleware, (req, res) => {
 3. Agent signs EIP-2612 permit and retries with `X-Payment` header
 4. Middleware verifies and settles the permit on-chain
 5. Request proceeds
+
+> 🚧 **Not finished.** Payment verification is not implemented yet, so the middleware currently refuses every payment (it fails closed). It will be rebuilt on the current x402 SDK using the Permit2 transfer method, since GRID supports EIP-2612 permit but not EIP-3009.
 
 ---
 
