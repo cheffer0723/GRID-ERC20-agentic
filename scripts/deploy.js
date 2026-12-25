@@ -49,15 +49,23 @@ async function buildAllocation(deployer, isLocal) {
         "\nFill in every address and amount in config/launch-allocation.js first."
       );
     }
-    // LOCAL TEST ONLY: throwaway addresses and an even split.
+    // LOCAL TEST ONLY: throwaway addresses; the configured amounts are kept,
+    // or an even split is used if any amount is still blank.
     const signers = await ethers.getSigners();
+    const keepAmounts = rows.every((r) => r.amount !== null && r.amount !== undefined && r.amount !== "");
     const share = TOTAL_GRID / BigInt(rows.length);
     rows = rows.map((r, i) => ({
       ...r,
       address: r.address || signers[i + 1].address,
-      amount: (i === rows.length - 1 ? TOTAL_GRID - share * BigInt(rows.length - 1) : share).toString(),
+      amount: keepAmounts
+        ? r.amount
+        : (i === rows.length - 1 ? TOTAL_GRID - share * BigInt(rows.length - 1) : share).toString(),
     }));
-    console.log("⚠️  LOCAL TEST ONLY: placeholders filled with throwaway addresses and an even split.");
+    console.log(
+      keepAmounts
+        ? "⚠️  LOCAL TEST ONLY: blank addresses filled with throwaway local addresses."
+        : "⚠️  LOCAL TEST ONLY: placeholders filled with throwaway addresses and an even split."
+    );
   }
 
   const seen = new Set();
