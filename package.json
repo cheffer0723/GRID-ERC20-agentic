@@ -16,7 +16,8 @@
     "launch:testnet": "hardhat run scripts/launch.js --network base-sepolia",
     "launch:mainnet": "hardhat run scripts/launch.js --network base",
     "verify:launch:testnet": "hardhat run scripts/verify-launch.js --network base-sepolia",
-    "verify:launch:mainnet": "hardhat run scripts/verify-launch.js --network base"
+    "verify:launch:mainnet": "hardhat run scripts/verify-launch.js --network base",
+    "practice:safe": "hardhat run scripts/practice-safe.js --network base-sepolia"
   },
   "dependencies": {
     "@coinbase/agentkit": "^0.4.0",
