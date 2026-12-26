@@ -1,7 +1,7 @@
 {
   "name": "nexusgrid",
   "version": "1.0.0",
-  "description": "NexusGrid (GRID) — ERC20 token for the Nexus agentic payment network. Deployed on Base (Coinbase L2).",
+  "description": "NexusGrid (GRID) \u2014 ERC20 token for the Nexus agentic payment network. Deployed on Base (Coinbase L2).",
   "private": true,
   "scripts": {
     "compile": "hardhat compile",
@@ -11,7 +11,12 @@
     "verify:testnet": "hardhat verify --network base-sepolia",
     "verify:mainnet": "hardhat verify --network base",
     "node": "hardhat node",
-    "clean": "hardhat clean"
+    "clean": "hardhat clean",
+    "launch:local": "hardhat run scripts/launch.js",
+    "launch:testnet": "hardhat run scripts/launch.js --network base-sepolia",
+    "launch:mainnet": "hardhat run scripts/launch.js --network base",
+    "verify:launch:testnet": "hardhat run scripts/verify-launch.js --network base-sepolia",
+    "verify:launch:mainnet": "hardhat run scripts/verify-launch.js --network base"
   },
   "dependencies": {
     "@coinbase/agentkit": "^0.4.0",
@@ -23,7 +28,9 @@
   "devDependencies": {
     "@nomicfoundation/hardhat-toolbox": "^5.0.0",
     "@openzeppelin/contracts": "5.0.2",
-    "hardhat": "^2.22.4"
+    "@uniswap/v4-core": "1.0.2",
+    "hardhat": "^2.22.4",
+    "solmate": "6.8.0"
   },
   "engines": {
     "node": ">=18.0.0"

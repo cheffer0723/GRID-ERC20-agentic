@@ -11,11 +11,11 @@ require("dotenv").config();
  * Environment variables (see .env.example):
  *   DEPLOYER_PRIVATE_KEY   — deployer wallet private key (never commit this)
  *   BASE_RPC_URL           — optional custom RPC (defaults to public endpoints)
- *   BASESCAN_API_KEY       — for contract verification on Basescan
+ *   ETHERSCAN_API_KEY      — etherscan.io key, verifies on Basescan (V2 API)
  */
 
 const DEPLOYER_PRIVATE_KEY = process.env.DEPLOYER_PRIVATE_KEY || "";
-const BASESCAN_API_KEY = process.env.BASESCAN_API_KEY || "";
+const ETHERSCAN_API_KEY = process.env.ETHERSCAN_API_KEY || process.env.BASESCAN_API_KEY || "";
 
 // Warn loudly if no private key is set
 if (!DEPLOYER_PRIVATE_KEY && process.env.HARDHAT_NETWORK !== "hardhat") {
@@ -23,13 +23,35 @@ if (!DEPLOYER_PRIVATE_KEY && process.env.HARDHAT_NETWORK !== "hardhat") {
 }
 
 /** @type import('hardhat/config').HardhatUserConfig */
+// Uniswap v4 code (pool contract, test pool manager) needs solc 0.8.26 + the "cancun"
+// EVM, which Base supports. The token and vesting stay on 0.8.20, as already tested.
+const V4_COMPILER = {
+  version: "0.8.26",
+  settings: { optimizer: { enabled: true, runs: 200 }, evmVersion: "cancun" },
+};
+const TOKEN_COMPILER = {
+  version: "0.8.20",
+  settings: { optimizer: { enabled: true, runs: 200 } },
+};
+
+/** @type import('hardhat/config').HardhatUserConfig */
 module.exports = {
   solidity: {
-    version: "0.8.20",
-    settings: {
-      optimizer: {
-        enabled: true,
-        runs: 200,
+    compilers: [TOKEN_COMPILER, V4_COMPILER],
+    overrides: {
+      "contracts/NexusGrid.sol": TOKEN_COMPILER,
+      "contracts/EIP3009.sol": TOKEN_COMPILER,
+      "contracts/launch/GridVestingWallet.sol": TOKEN_COMPILER,
+      "contracts/launch/GridPoolHook.sol": V4_COMPILER,
+      "contracts/mocks/TestSwapRouter.sol": V4_COMPILER,
+      // TEST ONLY: Uniswap's PoolManager, built the way Uniswap builds it.
+      "contracts/mocks/TestPoolManager.sol": {
+        version: "0.8.26",
+        settings: { optimizer: { enabled: true, runs: 44444444 }, viaIR: true, evmVersion: "cancun" },
+      },
+      "@uniswap/v4-core/src/PoolManager.sol": {
+        version: "0.8.26",
+        settings: { optimizer: { enabled: true, runs: 44444444 }, viaIR: true, evmVersion: "cancun" },
       },
     },
   },
@@ -57,30 +79,10 @@ module.exports = {
     },
   },
 
-  // Contract verification on Basescan
+  // Contract verification on Basescan through Etherscan's V2 API: one etherscan.io
+  // key covers Base and Base Sepolia (hardhat-verify 2.1.x knows both chains).
   etherscan: {
-    apiKey: {
-      base: BASESCAN_API_KEY,
-      "base-sepolia": BASESCAN_API_KEY,
-    },
-    customChains: [
-      {
-        network: "base",
-        chainId: 8453,
-        urls: {
-          apiURL: "https://api.basescan.org/api",
-          browserURL: "https://basescan.org",
-        },
-      },
-      {
-        network: "base-sepolia",
-        chainId: 84532,
-        urls: {
-          apiURL: "https://api-sepolia.basescan.org/api",
-          browserURL: "https://sepolia.basescan.org",
-        },
-      },
-    ],
+    apiKey: ETHERSCAN_API_KEY,
   },
 
   // Gas reporting (optional but useful)
