@@ -49,7 +49,29 @@ Agents or protocol mechanics can burn GRID. Designed for fee-burn models, slashi
 Voting was removed: it made every transfer cost more gas for all holders. If governance is ever wanted, it can be a separate contract later.
 
 ### Launch supply goes straight to its destinations
-All 1,000,000,000 GRID are minted once at deploy, directly to the recipients in `config/launch-allocation.js` (locked liquidity, vesting, agent rewards pool, multisig). The deployer wallet gets nothing. The contract refuses any split that doesn't add up to exactly 1,000,000,000, and the deploy script refuses to deploy to a real network while any address or amount is still a placeholder or any recipient is a plain wallet instead of a contract.
+All 1,000,000,000 GRID are minted once at deploy, directly to the launch contracts. The deployer wallet gets nothing. The contract refuses any split that doesn't add up to exactly 1,000,000,000.
+
+---
+
+## Launch design
+
+`scripts/launch.js` deploys everything in order on Base (or Base Sepolia for practice):
+
+| Step | Contract | What it is | GRID |
+|---|---|---|---|
+| 1 | `GridPoolHook` | Locked liquidity + fee router + agent rebates (Uniswap v4 hook, no owner) | 400,000,000 |
+| 2 | `GridVestingWallet` | Agent rewards stream: pays the hook, linear over 4 years | 350,000,000 |
+| 3 | `GridVestingWallet` | Founder: nothing for 1 year, then linear over 3 years | 100,000,000 |
+| — | Treasury Safe | 3% of the treasury share on day one (Safe must exist first) | 4,500,000 |
+| 4 | `GridVestingWallet` | Treasury: pays the Safe, linear over 2 years | 145,500,000 |
+| 5 | `NexusGrid` | The token, minted straight to the five above | 1,000,000,000 |
+| 6 | `hook.launch()` | Opens the ETH/GRID pool (1% fee) and locks the 400M forever | — |
+
+**GridPoolHook** holds the pool position itself and has no function that removes it. Anyone can call `collectFees()`: the ETH side of the fees goes to the treasury Safe, the GRID side stays in the hook as agent rewards. The pool is open to everyone. A swap that names an agent registered in the ERC-8004 identity registry (`hookData = abi.encode(agentAddress)`) earns that agent a GRID rebate of 40% of the 1% fee, so rebates can never make wash trading pay. Swaps never fail because of the hook. `launch()` runs once, by the deployer, and only sets things up.
+
+**GridVestingWallet** is OpenZeppelin's audited `VestingWallet` (5.0.2), unchanged.
+
+Only `GridPoolHook` is new code. It needs an outside audit before mainnet.
 
 ---
 
@@ -60,13 +82,20 @@ nexus-grid/
 ├── contracts/
 │   ├── NexusGrid.sol          # ERC20 token contract
 │   ├── EIP3009.sol            # Signed transfers (EIP-3009)
-│   └── mocks/                 # Test-only helpers, never deployed
+│   ├── launch/GridPoolHook.sol      # Locked liquidity + fees + agent rebates (Uniswap v4 hook)
+│   ├── launch/GridVestingWallet.sol # OpenZeppelin VestingWallet, unchanged
+│   └── mocks/                 # Test-only helpers (incl. Uniswap's PoolManager), never deployed
 ├── config/
-│   └── launch-allocation.js   # Where the 1B GRID go at deploy (placeholders)
+│   ├── launch-settings.js     # Uniswap + ERC-8004 addresses, start price, vesting lengths
+│   └── launch-allocation.js   # Old token-only split (kept for reference)
 ├── scripts/
-│   └── deploy.js              # Hardhat deployment script
+│   ├── launch.js              # Full launch, all contracts in order
+│   ├── verify-launch.js       # Verifies every launch contract on Basescan
+│   ├── lib/launch-math.js     # Start price ticks + hook address mining
+│   └── deploy.js              # Token-only deploy (refuses real networks)
 ├── test/
-│   └── NexusGrid.test.js      # Token behavior tests
+│   ├── NexusGrid.test.js      # Token behavior tests
+│   └── GridLaunch.test.js     # Full launch on a real Uniswap v4 PoolManager
 ├── coinbase/
 │   ├── agentkit-config.js     # Coinbase AgentKit wallet scaffold
 │   └── x402-middleware.js     # HTTP 402 payment middleware
@@ -94,8 +123,11 @@ cp .env.example .env
 Fill in your `.env`:
 
 ```
-DEPLOYER_PRIVATE_KEY=your_deployer_wallet_private_key
-BASESCAN_API_KEY=your_basescan_api_key
+DEPLOYER_PRIVATE_KEY=a_brand_new_wallet_that_only_holds_gas
+ETHERSCAN_API_KEY=your_etherscan_api_key
+TREASURY_SAFE=0xYourSafe
+FOUNDER_WALLET=0xYourWallet
+ETH_USD=3000
 ```
 
 ### 3. Run the tests
@@ -108,33 +140,30 @@ Tests run on Hardhat's local in-memory chain. Nothing is sent to any network.
 
 > OpenZeppelin is pinned to exactly `5.0.2` because the compiler is pinned to `0.8.20`. Newer OpenZeppelin 5.x releases need Solidity `0.8.24`+ with the Cancun EVM. Change both together if you upgrade.
 
-### 4. Deploy to Base Sepolia (testnet)
+### 4. Practice launch on Base Sepolia
 
 ```bash
-npm run deploy:testnet
+npm run launch:local      # full launch on the local chain first
+npm run launch:testnet    # then Base Sepolia (needs test ETH, a test Safe, TREASURY_SAFE, FOUNDER_WALLET, ETH_USD)
 ```
 
-Output includes the contract address and a Basescan link. Copy the address into your `.env`:
-
-```
-GRID_TOKEN_ADDRESS=0x...
-```
+Every address lands in `deployments/<network>-launch.json`.
 
 ### 5. Verify on Basescan
 
 ```bash
-npx hardhat verify --network base-sepolia --constructor-args deployments/base-sepolia-constructor-args.js <DEPLOYED_ADDRESS>
+npm run verify:launch:testnet
 ```
 
-### 6. Deploy to Base mainnet
+### 6. Launch on Base mainnet
 
 ```bash
-CONFIRM_MAINNET_DEPLOY="deploy GRID to Base mainnet" npm run deploy:mainnet
+CONFIRM_MAINNET_DEPLOY="launch GRID on Base mainnet" npm run launch:mainnet
 ```
 
-The deploy script refuses to touch Base mainnet unless `CONFIRM_MAINNET_DEPLOY` is set to that exact phrase.
+The script refuses Base mainnet unless `CONFIRM_MAINNET_DEPLOY` is that exact phrase.
 
-> ⚠️ Mainnet deploy is irreversible, and so is the launch split. Fill in `config/launch-allocation.js` (every recipient a deployed contract) and test the exact split on Base Sepolia first.
+> ⚠️ Mainnet launch is irreversible: split, start price and pool are final. Do the full practice launch on Base Sepolia first, get `GridPoolHook` audited, and get a lawyer's review.
 
 ---
 
@@ -176,10 +205,13 @@ app.get('/api/signal', gridPaymentMiddleware, (req, res) => {
 
 | Variable | Description |
 |---|---|
-| `DEPLOYER_PRIVATE_KEY` | Deployer wallet private key (hex, no 0x) |
+| `DEPLOYER_PRIVATE_KEY` | Brand-new deployer wallet key (hex, no 0x). Only pays gas; never reuse an old key |
+| `TREASURY_SAFE` | Treasury Safe multisig address (create it first) |
+| `FOUNDER_WALLET` | Wallet that receives founder vesting |
+| `ETH_USD` | ETH price at launch, sets the GRID start price |
 | `BASE_RPC_URL` | Base mainnet RPC (defaults to public endpoint) |
 | `BASE_SEPOLIA_RPC_URL` | Base Sepolia RPC (defaults to public endpoint) |
-| `BASESCAN_API_KEY` | For contract verification on Basescan |
+| `ETHERSCAN_API_KEY` | etherscan.io key; verifies on Basescan via Etherscan's V2 API |
 | `GRID_TOKEN_ADDRESS` | Deployed contract address (set after deploy) |
 | `COINBASE_CDP_KEY_NAME` | CDP API key name from Coinbase Developer Platform |
 | `COINBASE_CDP_PRIVATE_KEY` | CDP private key (inline PEM) |

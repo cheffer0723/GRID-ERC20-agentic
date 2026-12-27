@@ -4,10 +4,16 @@
  * Split A ("agent economy"), picked Dec 25 2026:
  *   40% locked liquidity · 35% agent rewards · 10% founder vesting · 15% treasury
  *
- * ⚠️  The ADDRESSES are still placeholders: each one is a contract that has to
- *     be deployed first (LP locker / seeder, rewards stream, vesting, Safe).
- *     scripts/deploy.js refuses to deploy to any real network until every
- *     address is filled in.
+ * ➜  For the real launch use scripts/launch.js. It deploys the pool contract and
+ *     vesting contracts first and mints the 1B straight to them in one go:
+ *       GridPoolHook (locked liquidity)  400,000,000
+ *       Agent rewards stream (4 years)   350,000,000
+ *       Founder vesting (1y wait + 3y)   100,000,000
+ *       Treasury Safe, day one             4,500,000   (3% of the treasury share)
+ *       Treasury vesting (2 years)       145,500,000
+ *     This file (and scripts/deploy.js, token only) is kept for the record and
+ *     for a token-only test deploy. Its addresses stay blank on purpose, so
+ *     deploy.js still refuses any real network.
  *
  * Rules the deploy script enforces on real networks:
  *   - every recipient has a real address (no blanks, no zero address, no repeats)
